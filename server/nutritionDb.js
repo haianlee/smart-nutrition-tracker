@@ -33,6 +33,13 @@ export const COMMON_TAIWAN_FOODS = [
   { names: ['鮪魚蛋餅'], unitWeight: 150, defaultCount: 1, calories: 320, p: 16.0, c: 31.0, f: 14.5, fib: 1.0 },
   { names: ['起司蛋餅'], unitWeight: 140, defaultCount: 1, calories: 310, p: 13.0, c: 30.0, f: 15.5, fib: 1.0 },
   { names: ['玉米蛋餅'], unitWeight: 150, defaultCount: 1, calories: 290, p: 9.5, c: 35.0, f: 12.0, fib: 1.5 },
+  { names: ['培根蛋餅'], unitWeight: 140, defaultCount: 1, calories: 330, p: 12.0, c: 30.0, f: 18.0, fib: 1.0 },
+  { names: ['肉鬆蛋餅'], unitWeight: 140, defaultCount: 1, calories: 340, p: 14.0, c: 33.0, f: 17.0, fib: 1.0 },
+  { names: ['火腿蛋餅'], unitWeight: 140, defaultCount: 1, calories: 300, p: 13.0, c: 31.0, f: 14.0, fib: 1.0 },
+  { names: ['蔬菜蛋餅', '生菜蛋餅'], unitWeight: 160, defaultCount: 1, calories: 250, p: 9.0, c: 32.0, f: 9.5, fib: 2.5 },
+  { names: ['九層塔蛋餅'], unitWeight: 140, defaultCount: 1, calories: 270, p: 9.5, c: 30.0, f: 12.5, fib: 1.2 },
+  { names: ['豬排蛋餅', '里肌豬排蛋餅'], unitWeight: 170, defaultCount: 1, calories: 360, p: 20.0, c: 32.0, f: 17.0, fib: 1.0 },
+  { names: ['薯餅蛋餅'], unitWeight: 170, defaultCount: 1, calories: 380, p: 9.0, c: 45.0, f: 18.0, fib: 2.0 },
   { names: ['蘿蔔糕', '煎蘿蔔糕'], unitWeight: 140, defaultCount: 1, calories: 230, p: 4.5, c: 36.0, f: 7.5, fib: 1.5 },
   { names: ['飯糰', '傳統飯糰'], unitWeight: 200, defaultCount: 1, calories: 450, p: 12.0, c: 68.0, f: 15.0, fib: 2.0 },
   { names: ['燒餅油條'], unitWeight: 150, defaultCount: 1, calories: 480, p: 10.0, c: 55.0, f: 24.0, fib: 2.0 },
@@ -141,8 +148,9 @@ export function extractQuantityAndBaseName(input) {
 /**
  * 嚴謹完整詞彙比對防呆函數
  * 核心規則：
- * 1. 單一字元（如「水」、「蛋」、「茶」、「肉」、「麵」）必須完全相等 (q === c)，嚴禁以模糊包含方式匹配！
- * 2. 複合詞比對 (長度 >= 2)：支援全等或語意明確的子字串比對 (例: "高麗菜水餃" 匹配 "水餃")
+ * 必須是完全相符（或去除空白後的完全相等）。
+ * 嚴禁使用模糊包含 (如 q.includes(c) 或 c.includes(q))！
+ * 徹底防止「鮪魚蛋餅」被劫持變成「蛋餅」，或「蛋餅」被替換成「鮪魚蛋餅」。
  */
 export function matchFoodName(queryBase, candidateName) {
   const q = (queryBase || '').toLowerCase().trim();
@@ -153,18 +161,8 @@ export function matchFoodName(queryBase, candidateName) {
   // 1. 完全精確相同
   if (q === c) return true;
 
-  // 2. 關鍵防呆：單一字元絕對禁止模糊包含！
-  // 例如 query 為「水餃」，candidate 為「水」 -> 絕對禁止吻合！
-  // 例如 query 為「水」，candidate 為「水餃」 -> 絕對禁止吻合！
-  if (q.length === 1 || c.length === 1) {
-    return q === c;
-  }
-
-  // 3. 雙向複合詞包含比對 (長度皆 >= 2)
-  // 例：「高麗菜水餃」包含「水餃」➔ 吻合
-  // 例：「水餃」被「韭菜水餃」包含 ➔ 吻合
-  // 例：「無糖綠茶」包含「綠茶」➔ 吻合
-  if (q.includes(c) || c.includes(q)) {
+  // 2. 去除所有空白後完全精確相同 (例: "牛肉 麵" vs "牛肉麵", "鮪魚 蛋餅" vs "鮪魚蛋餅")
+  if (q.replace(/\s+/g, '') === c.replace(/\s+/g, '')) {
     return true;
   }
 
@@ -186,32 +184,22 @@ export function fastLookupFood(text, pastMeals = []) {
   if (!baseName) return null;
 
   // 2. 優先比對使用者的歷史個人記錄 (Personal History Matching)
+  // 嚴格規則：僅當使用者的歷史食物核心名稱與當前輸入「完全相符」時才帶入
+  // 絕不允許「鮪魚蛋餅」匹配到歷史的「蛋餅」！
   if (pastMeals && pastMeals.length > 0) {
-    // 優先：完全精確比對
-    for (const m of pastMeals) {
-      const histName = (m.foodName || '').trim();
-      if (!histName) continue;
-      const histBase = extractQuantityAndBaseName(histName).baseName;
-
-      if (histBase && baseName === histBase) {
-        return buildResultFromMeal(m, baseName, parsedWeight, parsedCount);
-      }
-    }
-
-    // 次之：長度 >= 2 的複合詞嚴謹比對
     for (const m of pastMeals) {
       const histName = (m.foodName || '').trim();
       if (!histName) continue;
       const histBase = extractQuantityAndBaseName(histName).baseName;
 
       if (histBase && matchFoodName(baseName, histBase)) {
-        return buildResultFromMeal(m, histName, parsedWeight, parsedCount);
+        return buildResultFromMeal(m, baseName, parsedWeight, parsedCount);
       }
     }
   }
 
   // 3. 比對常見台灣食物資料庫 (Common Taiwan Foods)
-  // 按照候選詞長度降冪排序，確保具體詞彙優先於通用詞彙 (例: "高麗菜水餃" 優先於 "水餃")
+  // 按照候選詞長度降冪排序，確保最長最具體的詞彙最先比對
   const sortedDict = [...COMMON_TAIWAN_FOODS].sort((a, b) => {
     const maxA = Math.max(...a.names.map(n => n.length));
     const maxB = Math.max(...b.names.map(n => n.length));

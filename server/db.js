@@ -236,29 +236,34 @@ export const db = {
     if (cleanQuery) {
       list = list.filter(item => {
         const itemLower = item.foodName.toLowerCase();
-        // 單一字元（如「水」）必須嚴格精確吻合，避免「水」模糊包含「水餃」或「水餃」反向抓到「水」
-        if (cleanQuery.length === 1 || itemLower.length === 1) {
-          return itemLower === cleanQuery;
-        }
-        return itemLower.includes(cleanQuery) || cleanQuery.includes(itemLower);
+        // 嚴格規則：候選名稱必須包含使用者輸入的關鍵字
+        // 例如：打「鮪魚蛋餅」，候選若為「蛋餅」不包含「鮪魚蛋餅」，絕對不能出現！
+        // 打「蛋餅」，候選若為「鮪魚蛋餅」則包含「蛋餅」，合理出現建議！
+        return itemLower.includes(cleanQuery);
       });
     }
 
-    // Sort by count (frequency) descending, then lastUsed
-    list.sort((a, b) => b.count - a.count || b.lastUsed.localeCompare(a.lastUsed));
+    // Sort: 完全相符排最前，其次以輸入關鍵字開頭的，再次以出現次數 (count) 與最近使用時間排序
+    list.sort((a, b) => {
+      const aLower = a.foodName.toLowerCase();
+      const bLower = b.foodName.toLowerCase();
+      const aExact = aLower === cleanQuery ? 1 : 0;
+      const bExact = bLower === cleanQuery ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
 
-    // 若歷史記錄不足，補充台灣常見飲食資料庫中的吻合項目 (如使用者打「水餃」即使歷史沒有也即時提供)
+      const aStarts = aLower.startsWith(cleanQuery) ? 1 : 0;
+      const bStarts = bLower.startsWith(cleanQuery) ? 1 : 0;
+      if (aStarts !== bStarts) return bStarts - aStarts;
+
+      return (b.count - a.count) || b.lastUsed.localeCompare(a.lastUsed);
+    });
+
+    // 若歷史記錄不足，補充台灣常見飲食資料庫中的吻合項目 (候選名稱必須包含 cleanQuery)
     if (cleanQuery && list.length < limit) {
       for (const item of COMMON_TAIWAN_FOODS) {
-        const matchedName = item.names.find(n => {
-          const lower = n.toLowerCase();
-          if (cleanQuery.length === 1 || lower.length === 1) {
-            return cleanQuery === lower;
-          }
-          return lower.includes(cleanQuery) || cleanQuery.includes(lower);
-        });
+        const matchedName = item.names.find(n => n.toLowerCase().includes(cleanQuery));
 
-        if (matchedName && !list.some(l => l.foodName.includes(matchedName) || matchedName.includes(l.foodName))) {
+        if (matchedName && !list.some(l => l.foodName === matchedName || l.foodName.startsWith(matchedName))) {
           const cnt = item.defaultCount || 1;
           const w = item.unitWeight * cnt;
           const cal = item.calories * cnt;

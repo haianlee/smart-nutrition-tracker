@@ -35,6 +35,7 @@ export default function FoodCapture({
   const [textInput, setTextInput] = useState('');
   const [mealType, setMealType] = useState('lunch');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isForceAi, setIsForceAi] = useState(false);
   const [analysisResult, setAnalysisResult] = useState(null);
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState(null);
@@ -116,7 +117,7 @@ export default function FoodCapture({
     if (galleryInputRef.current) galleryInputRef.current.value = '';
   };
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (forceAi = false) => {
     if (!selectedImage && !textInput.trim()) {
       setStatusMsg('請先拍照/上傳照片或輸入食物名稱');
       setTimeout(() => setStatusMsg(''), 3000);
@@ -124,7 +125,9 @@ export default function FoodCapture({
     }
 
     setIsAnalyzing(true);
+    setIsForceAi(Boolean(forceAi));
     setStatusMsg('');
+    setShowSuggestions(false);
 
     try {
       const formData = new FormData();
@@ -133,6 +136,9 @@ export default function FoodCapture({
       }
       if (textInput.trim()) {
         formData.append('textInput', textInput.trim());
+      }
+      if (forceAi) {
+        formData.append('forceAi', 'true');
       }
 
       const cachedKey = localStorage.getItem('gemini_api_key') || '';
@@ -194,6 +200,7 @@ export default function FoodCapture({
       setStatusMsg(`辨識失敗: ${err.message}`);
     } finally {
       setIsAnalyzing(false);
+      setIsForceAi(false);
     }
   };
 
@@ -587,17 +594,33 @@ export default function FoodCapture({
             </span>
             <span className="text-[11px] text-slate-400">可指定重量或品牌</span>
           </label>
-          <input
-            type="text"
-            value={textInput}
-            onChange={(e) => {
-              setTextInput(e.target.value);
-              setShowSuggestions(true);
-            }}
-            onFocus={() => setShowSuggestions(true)}
-            placeholder="例：孔雀捲心餅63g、熟香蕉150g、牛肉麵半碗"
-            className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50/50"
-          />
+          <div className="relative">
+            <input
+              type="text"
+              value={textInput}
+              onChange={(e) => {
+                setTextInput(e.target.value);
+                setShowSuggestions(true);
+              }}
+              onFocus={() => setShowSuggestions(true)}
+              placeholder="例：孔雀捲心餅63g、熟香蕉150g、牛肉麵半碗"
+              className="w-full text-sm pl-3.5 pr-8 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50/50"
+            />
+            {textInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTextInput('');
+                  setSuggestions([]);
+                  setShowSuggestions(false);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full transition"
+                title="清除輸入"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
 
           {/* Memory Auto-complete Dropdown */}
           {showSuggestions && suggestions.length > 0 && (
@@ -689,14 +712,14 @@ export default function FoodCapture({
 
         {/* Analyze Button */}
         <button
-          onClick={handleAnalyze}
+          onClick={() => handleAnalyze(false)}
           disabled={isAnalyzing}
           className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold text-sm shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 transition active:scale-98 disabled:opacity-60"
         >
           {isAnalyzing ? (
             <>
               <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              <span>Gemini AI 視覺營養分析中...</span>
+              <span>{isForceAi ? 'Gemini AI 深度計算中...' : (imagePreview ? 'Gemini AI 視覺營養分析中...' : '資料庫查表 / AI 營養計算中...')}</span>
             </>
           ) : (
             <>
@@ -946,6 +969,23 @@ export default function FoodCapture({
                 💡 判斷備註：{editForm.confidenceNote}
               </p>
             )}
+
+            {/* AI Recalculate button if user wants to force Gemini AI or re-calculate */}
+            <div className="flex items-center justify-between p-2.5 rounded-2xl bg-teal-50/70 border border-teal-100 text-xs text-teal-900">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Sparkles size={14} className="text-teal-600 shrink-0" />
+                <span>結果不符預期或想更深入精準？</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => handleAnalyze(true)}
+                disabled={isAnalyzing}
+                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition shadow-sm active:scale-95 disabled:opacity-50 shrink-0"
+              >
+                <RotateCcw size={13} className={isAnalyzing ? 'animate-spin' : ''} />
+                <span>呼叫 Gemini AI 深度重算</span>
+              </button>
+            </div>
 
             {/* Save Button */}
             <div className="flex gap-2 pt-1">
