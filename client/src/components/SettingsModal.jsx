@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Key, User, Bell, Check, Calculator, Sparkles, Copy, ChevronDown, ChevronUp, Cloud, CloudUpload, CloudDownload } from 'lucide-react';
+import { APP_VERSION } from '../version';
 
 export default function SettingsModal({ isOpen, onClose, onSettingsUpdated, onDataRestored }) {
   const [activeTab, setActiveTab] = useState('profile');
@@ -318,7 +319,12 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated, onDa
       <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-800">個人與系統設定</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-800">個人與系統設定</h2>
+            <span className="text-[10px] font-mono font-semibold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded border border-slate-200">
+              {APP_VERSION}
+            </span>
+          </div>
           <button
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition"
@@ -332,7 +338,7 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated, onDa
           {[
             { id: 'profile', label: '體態與 TDEE', icon: User },
             { id: 'ai', label: 'Gemini AI', icon: Key },
-            { id: 'notifications', label: '郵件通報', icon: Bell }
+            { id: 'notifications', label: '通報與雲端備份', icon: Bell }
           ].map(tab => {
             const Icon = tab.icon;
             return (
