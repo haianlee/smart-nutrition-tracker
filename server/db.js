@@ -85,20 +85,27 @@ const defaultData = {
   }
 };
 
+let dbCache = null;
+
 function readDb() {
+  if (dbCache) {
+    return dbCache;
+  }
   try {
     if (!fs.existsSync(DB_FILE)) {
       fs.writeFileSync(DB_FILE, JSON.stringify(defaultData, null, 2), 'utf-8');
-      return JSON.parse(JSON.stringify(defaultData));
+      dbCache = JSON.parse(JSON.stringify(defaultData));
+      return dbCache;
     }
     const raw = fs.readFileSync(DB_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
-    return {
+    dbCache = {
       meals: parsed.meals || [],
       weights: parsed.weights || [],
       dailyAdvice: parsed.dailyAdvice || {},
       settings: { ...defaultData.settings, ...(parsed.settings || {}) }
     };
+    return dbCache;
   } catch (err) {
     console.error('Error reading database file:', err);
     return JSON.parse(JSON.stringify(defaultData));
@@ -106,6 +113,7 @@ function readDb() {
 }
 
 function writeDb(data) {
+  dbCache = data;
   try {
     const tempFile = `${DB_FILE}.tmp`;
     fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf-8');

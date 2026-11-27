@@ -239,7 +239,7 @@ export async function analyzeFoodWithGemini({ imageBuffer, mimeType, textInput, 
         fiber_g: !isNaN(parsedFib) ? Math.round(parsedFib) : (isZeroCalorie ? 0 : 3)
       },
       ingredients: parsed.ingredients || [],
-      confidence_note: parsed.confidence_note || 'Gemini 3.8 Flash 智慧分析完成'
+      confidence_note: parsed.confidence_note || 'Gemini AI 智慧分析完成'
     };
   } catch (err) {
     console.error('Failed to call Gemini API:', err);
@@ -514,7 +514,7 @@ ${mealsDescription}
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(15000)
       });
 
       if (!res.ok) {
