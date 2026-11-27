@@ -17,14 +17,21 @@ import {
   History
 } from 'lucide-react';
 import { getLocalDateStr, getLocalTimeStr, stepDateStr } from '../utils/dateUtils';
+import DailyBudgetCard from './DailyBudgetCard';
+import SavedCombosSection from './SavedCombosSection';
 
 export default function FoodCapture({
   selectedDate,
   setSelectedDate,
   meals = [],
+  settings = {},
+  combos = [],
   onMealAdded,
+  onMealsBatchAdded,
   onMealUpdated,
   onMealDeleted,
+  onComboCreated,
+  onComboDeleted,
   onRefresh
 }) {
   const todayStr = getLocalDateStr();
@@ -536,6 +543,14 @@ export default function FoodCapture({
 
   return (
     <div className="space-y-5 pb-20">
+      {/* Today's Remaining Budget Progress Rings (Calories + Protein) */}
+      <DailyBudgetCard
+        meals={meals}
+        settings={settings}
+        selectedDate={selectedDate}
+        todayStr={todayStr}
+      />
+
       {/* Upload & Input Card */}
       <div className="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
         <h2 className="text-base font-bold text-slate-800 flex items-center gap-2 mb-3">
@@ -1066,6 +1081,21 @@ export default function FoodCapture({
           </div>
         </div>
       )}
+
+      {/* Saved Meal Combos (我的常用套餐) */}
+      <SavedCombosSection
+        combos={combos}
+        mealsForDate={meals}
+        selectedDate={selectedDate}
+        activeMealType={mealType}
+        onComboApplied={(added) => onMealsBatchAdded?.(added)}
+        onComboCreated={onComboCreated}
+        onComboDeleted={onComboDeleted}
+        onStatusMsg={(msg) => {
+          setStatusMsg(msg);
+          setTimeout(() => setStatusMsg(''), 4000);
+        }}
+      />
 
       {/* 📅 Date Selector Banner (下移至飲食明細上方) */}
       <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 flex items-center justify-between gap-2">

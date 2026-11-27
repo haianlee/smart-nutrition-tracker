@@ -11,6 +11,7 @@ import { analyzeFoodWithGemini, generateDailyDietAdvice } from './gemini.js';
 import { fastLookupFood } from './nutritionDb.js';
 import { sendDailyDigest, buildDailyReportHtml } from './mailer.js';
 import { initScheduler } from './scheduler.js';
+import { backupToGoogleDrive, restoreFromGoogleDrive, scheduleAutoDriveBackup } from './driveBackup.js';
 
 dotenv.config();
 
@@ -125,6 +126,7 @@ app.get('/api/meals', (req, res) => {
 app.post('/api/meals', (req, res) => {
   try {
     const meal = db.addMeal(req.body);
+    scheduleAutoDriveBackup();
     res.status(201).json(meal);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -135,6 +137,7 @@ app.put('/api/meals/:id', (req, res) => {
   try {
     const updated = db.updateMeal(req.params.id, req.body);
     if (!updated) return res.status(404).json({ error: '找不到該餐點記錄' });
+    scheduleAutoDriveBackup();
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -144,7 +147,67 @@ app.put('/api/meals/:id', (req, res) => {
 app.delete('/api/meals/:id', (req, res) => {
   try {
     const ok = db.deleteMeal(req.params.id);
+    if (ok) scheduleAutoDriveBackup();
     res.json({ success: ok });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2.2 Saved Meal Combos (我的常用套餐)
+app.get('/api/combos', (req, res) => {
+  try {
+    res.json(db.getCombos());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/combos', (req, res) => {
+  try {
+    if (!req.body?.items || !Array.isArray(req.body.items) || req.body.items.length === 0) {
+      return res.status(400).json({ error: '套餐至少需要包含一項食物' });
+    }
+    const combo = db.addCombo(req.body);
+    scheduleAutoDriveBackup();
+    res.status(201).json(combo);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/combos/:id', (req, res) => {
+  try {
+    const ok = db.deleteCombo(req.params.id);
+    if (ok) scheduleAutoDriveBackup();
+    res.json({ success: ok });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/combos/:id/apply', (req, res) => {
+  try {
+    const combos = db.getCombos();
+    const combo = combos.find(c => c.id === req.params.id);
+    if (!combo) return res.status(404).json({ error: '找不到該常用套餐' });
+
+    const { date, time, mealType } = req.body || {};
+    const addedMeals = combo.items.map(item =>
+      db.addMeal({
+        date: date || getSystemDateStr(),
+        time,
+        mealType: mealType || combo.mealType || 'lunch',
+        foodName: item.foodName,
+        estimatedWeightG: item.estimatedWeightG,
+        calories: item.calories,
+        macros: item.macros,
+        ingredients: item.ingredients || [],
+        confidenceNote: item.confidenceNote || `常用套餐「${combo.name}」快速加入`
+      })
+    );
+    scheduleAutoDriveBackup();
+    res.status(201).json({ success: true, combo, addedMeals });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -176,6 +239,7 @@ app.get('/api/weights', (req, res) => {
 app.post('/api/weights', (req, res) => {
   try {
     const record = db.addOrUpdateWeight(req.body);
+    scheduleAutoDriveBackup();
     res.status(201).json(record);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -185,6 +249,7 @@ app.post('/api/weights', (req, res) => {
 app.delete('/api/weights/:id', (req, res) => {
   try {
     const ok = db.deleteWeight(req.params.id);
+    if (ok) scheduleAutoDriveBackup();
     res.json({ success: ok });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -419,16 +484,46 @@ app.get('/api/export-csv', (req, res) => {
 // 10. Bidirectional Sync API (Protects against Render ephemeral disk wipes)
 app.post('/api/sync', (req, res) => {
   try {
-    const { meals = [], weights = [], settings = null } = req.body;
-    const synced = db.syncData({ meals, weights, settings });
+    const { meals = [], weights = [], combos = [], settings = null } = req.body;
+    const synced = db.syncData({ meals, weights, combos, settings });
     res.json({
       success: true,
       message: '資料同步成功！',
       mealsCount: synced.meals.length,
-      weightsCount: synced.weights.length
+      weightsCount: synced.weights.length,
+      combosCount: synced.combos.length
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// 10.5 Google Drive Cloud Auto-Backup & Restore (via Google Apps Script)
+app.post('/api/drive/backup', async (req, res) => {
+  try {
+    const { gasWebhookUrl } = req.body || {};
+    const result = await backupToGoogleDrive(gasWebhookUrl);
+    res.json({
+      ...result,
+      message: `☁️ 已成功備份至 Google Drive（${result.mealsCount} 筆餐點、${result.weightsCount} 筆體重、${result.combosCount} 個常用套餐）！`
+    });
+  } catch (err) {
+    console.error('Google Drive backup error:', err);
+    res.status(500).json({ error: err.message || 'Google Drive 備份失敗' });
+  }
+});
+
+app.post('/api/drive/restore', async (req, res) => {
+  try {
+    const { gasWebhookUrl } = req.body || {};
+    const result = await restoreFromGoogleDrive(gasWebhookUrl);
+    res.json({
+      ...result,
+      message: `📥 已從 Google Drive 成功還原全部紀錄（${result.mealsCount} 筆餐點、${result.weightsCount} 筆體重、${result.combosCount} 個常用套餐）！`
+    });
+  } catch (err) {
+    console.error('Google Drive restore error:', err);
+    res.status(500).json({ error: err.message || 'Google Drive 還原失敗' });
   }
 });
 

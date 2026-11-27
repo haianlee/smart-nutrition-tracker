@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, Key, User, Bell, Check, Calculator, Sparkles, Shield, Send, Copy, MessageSquare, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, Key, User, Bell, Check, Calculator, Sparkles, Copy, ChevronDown, ChevronUp, Cloud, CloudUpload, CloudDownload } from 'lucide-react';
 
-export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
+export default function SettingsModal({ isOpen, onClose, onSettingsUpdated, onDataRestored }) {
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -10,6 +10,8 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
   const [showGasTutorial, setShowGasTutorial] = useState(false);
   const [showTgTutorial, setShowTgTutorial] = useState(false);
   const [showLineTutorial, setShowLineTutorial] = useState(false);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveStatus, setDriveStatus] = useState('');
 
   const [settings, setSettings] = useState(() => {
     try {
@@ -36,6 +38,8 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
         notifications: {
           emailRecipient: '',
           gasWebhookUrl: '',
+          googleDriveBackupEnabled: true,
+          lastDriveBackupAt: null,
           telegramBotToken: '',
           telegramChatId: '',
           lineToken: '',
@@ -204,6 +208,50 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
       targetMacros: { proteinG, carbsG, fatG },
       isCustomized: true
     });
+  };
+
+  const handleDriveBackup = async () => {
+    setDriveBusy(true);
+    setDriveStatus('');
+    try {
+      const res = await fetch('/api/drive/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gasWebhookUrl: settings.notifications.gasWebhookUrl })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '備份失敗');
+      setSettings(prev => ({
+        ...prev,
+        notifications: { ...prev.notifications, lastDriveBackupAt: data.updatedAt }
+      }));
+      setDriveStatus(data.message);
+    } catch (err) {
+      setDriveStatus(`⚠️ ${err.message}`);
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDriveRestore = async () => {
+    if (!window.confirm('確定從 Google Drive 還原備份紀錄？（會與目前資料智慧合併，不遺失既有紀錄）')) return;
+    setDriveBusy(true);
+    setDriveStatus('');
+    try {
+      const res = await fetch('/api/drive/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gasWebhookUrl: settings.notifications.gasWebhookUrl })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '還原失敗');
+      setDriveStatus(data.message);
+      onDataRestored?.();
+    } catch (err) {
+      setDriveStatus(`⚠️ ${err.message}`);
+    } finally {
+      setDriveBusy(false);
+    }
   };
 
   const handleSave = async () => {
@@ -541,6 +589,61 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
                   />
                 </div>
 
+                {/* Google Drive Auto-Backup Toggle & Quick Actions */}
+                <div className="bg-white/90 p-3 rounded-xl border border-emerald-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Cloud size={15} className="text-emerald-600 shrink-0" />
+                      <div>
+                        <span className="text-xs font-bold text-slate-800 block">Google Drive 自動雲端備份</span>
+                        <span className="text-[10px] text-slate-500">每次記錄飲食／體重／套餐後自動背景備份，換新手機一鍵還原</span>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.notifications.googleDriveBackupEnabled !== false}
+                      onChange={(e) => setSettings({
+                        ...settings,
+                        notifications: { ...settings.notifications, googleDriveBackupEnabled: e.target.checked }
+                      })}
+                      className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                    />
+                  </div>
+
+                  {settings.notifications.lastDriveBackupAt && (
+                    <div className="text-[10px] text-emerald-700">
+                      上次雲端備份：{new Date(settings.notifications.lastDriveBackupAt).toLocaleString('zh-TW')}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDriveBackup}
+                      disabled={driveBusy}
+                      className="py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 transition disabled:opacity-50"
+                    >
+                      <CloudUpload size={13} />
+                      <span>{driveBusy ? '處理中...' : '立即備份至雲端'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDriveRestore}
+                      disabled={driveBusy}
+                      className="py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition disabled:opacity-50"
+                    >
+                      <CloudDownload size={13} />
+                      <span>從雲端一鍵還原</span>
+                    </button>
+                  </div>
+
+                  {driveStatus && (
+                    <div className={`text-[11px] p-2 rounded-lg ${driveStatus.startsWith('⚠️') ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-800'}`}>
+                      {driveStatus}
+                    </div>
+                  )}
+                </div>
+
                 {/* Tutorial Accordion */}
                 <button
                   type="button"
@@ -548,28 +651,52 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
                   className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 hover:underline pt-1"
                 >
                   {showGasTutorial ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  <span>查看「1 分鐘建立 Google Apps Script」極簡教學 & 腳本代碼</span>
+                  <span>查看「新版二合一 Google Apps Script（Gmail 結報 ＋ Google Drive 雲端備份）」代碼與教學</span>
                 </button>
 
                 {showGasTutorial && (
                   <div className="bg-white p-3 rounded-xl border border-emerald-100 text-[11px] text-slate-600 space-y-2 animate-fadeIn">
                     <ol className="list-decimal list-inside space-y-1 text-slate-700">
-                      <li>前往 <a href="https://script.google.com" target="_blank" rel="noreferrer" className="text-blue-600 underline">script.google.com</a> 點擊「新增專案」。</li>
-                      <li>將編輯器內的預設程式碼全部刪除，貼上下方代碼：</li>
+                      <li>前往 <a href="https://script.google.com" target="_blank" rel="noreferrer" className="text-blue-600 underline">script.google.com</a> 開啟原本專案（或點「新增專案」）。</li>
+                      <li>將編輯器內程式碼全部替換為下方<strong>新版二合一腳本</strong>（同時支援寄信與 Google Drive 自動備份還原）：</li>
                     </ol>
 
                     <div className="relative">
-                      <pre className="bg-slate-900 text-slate-100 p-2.5 rounded-lg text-[10px] overflow-x-auto font-mono max-h-36">
+                      <pre className="bg-slate-900 text-slate-100 p-2.5 rounded-lg text-[10px] overflow-x-auto font-mono max-h-44">
 {`function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
+    var fileName = "SmartNutritionTracker_Backup.json";
+
+    // 1. Google Drive 雲端備份
+    if (data.action === "backup") {
+      var files = DriveApp.getFilesByName(fileName);
+      var content = JSON.stringify(data.payload, null, 2);
+      if (files.hasNext()) {
+        files.next().setContent(content);
+      } else {
+        DriveApp.createFile(fileName, content, MimeType.PLAIN_TEXT);
+      }
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", action: "backup" }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 2. 從 Google Drive 一鍵還原（換新手機用）
+    if (data.action === "restore") {
+      var files = DriveApp.getFilesByName(fileName);
+      if (!files.hasNext()) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "empty", message: "尚未建立備份檔" }))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
+      var text = files.next().getBlob().getDataAsString("UTF-8");
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", payload: JSON.parse(text) }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 3. 寄送每日健康結報 Email
     var recipient = data.recipient || Session.getActiveUser().getEmail();
     var subject = data.subject || "【每日健康結報】";
-    MailApp.sendEmail({
-      to: recipient,
-      subject: subject,
-      htmlBody: data.htmlBody
-    });
+    MailApp.sendEmail({ to: recipient, subject: subject, htmlBody: data.htmlBody });
     return ContentService.createTextOutput(JSON.stringify({ status: "success" }))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -578,19 +705,19 @@ export default function SettingsModal({ isOpen, onClose, onSettingsUpdated }) {
   }
 }
 
-// 首次設定請在編輯器上方選 testAuth 點執行以完成 Google 授權
 function testAuth() {
+  DriveApp.getRootFolder().getName();
   MailApp.sendEmail({
     to: Session.getActiveUser().getEmail(),
-    subject: "測試授權成功",
-    body: "您的 Google Apps Script 郵件轉寄權限已啟用！"
+    subject: "授權成功（Gmail 結報 ＋ Google Drive 備份）",
+    body: "您的 Google Apps Script 郵件轉寄與雲端硬碟備份權限均已啟用！"
   });
 }`}
                       </pre>
                       <button
                         type="button"
                         onClick={() => {
-                          const script = `function doPost(e) {\n  try {\n    var data = JSON.parse(e.postData.contents);\n    var recipient = data.recipient || Session.getActiveUser().getEmail();\n    var subject = data.subject || "【每日健康結報】";\n    MailApp.sendEmail({\n      to: recipient,\n      subject: subject,\n      htmlBody: data.htmlBody\n    });\n    return ContentService.createTextOutput(JSON.stringify({ status: "success" }))\n      .setMimeType(ContentService.MimeType.JSON);\n  } catch (err) {\n    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))\n      .setMimeType(ContentService.MimeType.JSON);\n  }\n}\n\nfunction testAuth() {\n  MailApp.sendEmail({\n    to: Session.getActiveUser().getEmail(),\n    subject: "測試授權成功",\n    body: "您的 Google Apps Script 郵件轉寄權限已啟用！"\n  });\n}`;
+                          const script = `function doPost(e) {\n  try {\n    var data = JSON.parse(e.postData.contents);\n    var fileName = "SmartNutritionTracker_Backup.json";\n\n    if (data.action === "backup") {\n      var files = DriveApp.getFilesByName(fileName);\n      var content = JSON.stringify(data.payload, null, 2);\n      if (files.hasNext()) {\n        files.next().setContent(content);\n      } else {\n        DriveApp.createFile(fileName, content, MimeType.PLAIN_TEXT);\n      }\n      return ContentService.createTextOutput(JSON.stringify({ status: "success", action: "backup" }))\n        .setMimeType(ContentService.MimeType.JSON);\n    }\n\n    if (data.action === "restore") {\n      var files = DriveApp.getFilesByName(fileName);\n      if (!files.hasNext()) {\n        return ContentService.createTextOutput(JSON.stringify({ status: "empty", message: "尚未建立備份檔" }))\n          .setMimeType(ContentService.MimeType.JSON);\n      }\n      var text = files.next().getBlob().getDataAsString("UTF-8");\n      return ContentService.createTextOutput(JSON.stringify({ status: "success", payload: JSON.parse(text) }))\n        .setMimeType(ContentService.MimeType.JSON);\n    }\n\n    var recipient = data.recipient || Session.getActiveUser().getEmail();\n    var subject = data.subject || "【每日健康結報】";\n    MailApp.sendEmail({ to: recipient, subject: subject, htmlBody: data.htmlBody });\n    return ContentService.createTextOutput(JSON.stringify({ status: "success" }))\n      .setMimeType(ContentService.MimeType.JSON);\n  } catch (err) {\n    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))\n      .setMimeType(ContentService.MimeType.JSON);\n  }\n}\n\nfunction testAuth() {\n  DriveApp.getRootFolder().getName();\n  MailApp.sendEmail({\n    to: Session.getActiveUser().getEmail(),\n    subject: "授權成功（Gmail 結報 ＋ Google Drive 備份）",\n    body: "您的 Google Apps Script 郵件轉寄與雲端硬碟備份權限均已啟用！"\n  });\n}`;
                           navigator.clipboard.writeText(script);
                           setCopiedGasScript(true);
                           setTimeout(() => setCopiedGasScript(false), 2000);
@@ -603,10 +730,8 @@ function testAuth() {
                     </div>
 
                     <ol start="3" className="list-decimal list-inside space-y-1.5 text-slate-700">
-                      <li>上方函式選單選 <strong>testAuth</strong> 點「執行」，彈出視窗請點「審查權限 ➔ 進階 ➔ 前往（允許）」。</li>
-                      <li>點右上角「部署」➔「新增部署作業」➔ 種類選「網頁應用程式」。</li>
-                      <li><strong>「誰可以存取」請務必選「所有人 (Anyone)」</strong>。</li>
-                      <li>點擊「部署」，複製「網頁應用程式網址」貼到上方欄位即可！</li>
+                      <li>上方函式選單選 <strong>testAuth</strong> 點「執行」，完成 Google 郵件與雲端硬碟授權。</li>
+                      <li>點右上角「部署」➔「管理部署作業」➔ 點編輯（鉛筆圖示）➔ 版本選「<strong>建立新版本</strong>」➔ 點擊「部署」（原有網址不變！）。</li>
                     </ol>
                   </div>
                 )}

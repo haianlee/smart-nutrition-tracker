@@ -41,12 +41,13 @@ export function getSystemTimeStr() {
 const defaultData = {
   meals: [],
   weights: [],
+  combos: [],
   dailyAdvice: {},
   settings: {
     isCustomized: false,
     updatedAt: null,
     geminiApiKey: process.env.GEMINI_API_KEY || '',
-    geminiModel: 'gemini-3.8-flash',
+    geminiModel: 'gemini-3.6-flash',
     userProfile: {
       gender: 'male',
       age: 28,
@@ -63,8 +64,10 @@ const defaultData = {
     },
     notifications: {
       emailRecipient: '',
-      // Option B: Google Apps Script Webhook (Zero-domain Gmail Relay)
+      // Option B: Google Apps Script Webhook (Zero-domain Gmail Relay & Google Drive Backup)
       gasWebhookUrl: '',
+      googleDriveBackupEnabled: true,
+      lastDriveBackupAt: null,
       // Option C: Telegram Bot & LINE
       telegramBotToken: '',
       telegramChatId: '',
@@ -102,6 +105,7 @@ function readDb() {
     dbCache = {
       meals: parsed.meals || [],
       weights: parsed.weights || [],
+      combos: parsed.combos || [],
       dailyAdvice: parsed.dailyAdvice || {},
       settings: { ...defaultData.settings, ...(parsed.settings || {}) }
     };
@@ -529,12 +533,81 @@ export const db = {
     return advice;
   },
 
-  // --- AUTO SYNC & PERSISTENCE ---
-  syncData({ meals = [], weights = [], settings = null, dailyAdvice = null }) {
+  // --- SAVED MEAL COMBOS (我的常用套餐) ---
+  getCombos() {
     const data = readDb();
+    return [...(data.combos || [])].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  },
+
+  addCombo(combo) {
+    const data = readDb();
+    if (!Array.isArray(data.combos)) data.combos = [];
+    const items = Array.isArray(combo.items) ? combo.items : [];
+    const totalCalories = items.reduce((s, i) => s + (Number(i.calories) || 0), 0);
+    const totalProteinG = Math.round(items.reduce((s, i) => s + (Number(i.macros?.proteinG ?? i.proteinG) || 0), 0) * 10) / 10;
+    const totalCarbsG = Math.round(items.reduce((s, i) => s + (Number(i.macros?.carbsG ?? i.carbsG) || 0), 0) * 10) / 10;
+    const totalFatG = Math.round(items.reduce((s, i) => s + (Number(i.macros?.fatG ?? i.fatG) || 0), 0) * 10) / 10;
+    const totalFiberG = Math.round(items.reduce((s, i) => s + (Number(i.macros?.fiberG ?? i.fiberG) || 0), 0) * 10) / 10;
+
+    const newCombo = {
+      id: `c_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      name: (combo.name || '常用套餐').trim(),
+      mealType: combo.mealType || 'lunch',
+      items: items.map(i => ({
+        foodName: i.foodName || '食物',
+        estimatedWeightG: Number(i.estimatedWeightG) || 100,
+        calories: Number(i.calories) || 0,
+        macros: {
+          proteinG: Number(i.macros?.proteinG ?? i.proteinG) || 0,
+          carbsG: Number(i.macros?.carbsG ?? i.carbsG) || 0,
+          fatG: Number(i.macros?.fatG ?? i.fatG) || 0,
+          fiberG: Number(i.macros?.fiberG ?? i.fiberG) || 0
+        },
+        ingredients: i.ingredients || [],
+        confidenceNote: i.confidenceNote || ''
+      })),
+      totalCalories: Math.round(totalCalories),
+      totalProteinG,
+      totalCarbsG,
+      totalFatG,
+      totalFiberG,
+      createdAt: new Date().toISOString()
+    };
+
+    data.combos.push(newCombo);
+    writeDb(data);
+    return newCombo;
+  },
+
+  deleteCombo(id) {
+    const data = readDb();
+    if (!Array.isArray(data.combos)) return false;
+    const initialLen = data.combos.length;
+    data.combos = data.combos.filter(c => c.id !== id);
+    if (data.combos.length !== initialLen) {
+      writeDb(data);
+      return true;
+    }
+    return false;
+  },
+
+  // --- AUTO SYNC & PERSISTENCE ---
+  syncData({ meals = [], weights = [], combos = [], settings = null, dailyAdvice = null }) {
+    const data = readDb();
+    if (!Array.isArray(data.combos)) data.combos = [];
     if (dailyAdvice && typeof dailyAdvice === 'object') {
       data.dailyAdvice = { ...(data.dailyAdvice || {}), ...dailyAdvice };
     }
+
+    // Merge combos by ID
+    const comboMap = new Map();
+    data.combos.forEach(c => comboMap.set(c.id, c));
+    (combos || []).forEach(c => {
+      if (c && c.id && !comboMap.has(c.id)) {
+        comboMap.set(c.id, c);
+      }
+    });
+    data.combos = Array.from(comboMap.values());
 
     // Merge meals by ID
     const mealMap = new Map();
@@ -597,6 +670,7 @@ export const db = {
     return {
       meals: data.meals,
       weights: data.weights,
+      combos: data.combos || [],
       settings: data.settings
     };
   },
@@ -610,6 +684,8 @@ export const db = {
       writeDb({
         meals: imported.meals || [],
         weights: imported.weights || [],
+        combos: imported.combos || [],
+        dailyAdvice: imported.dailyAdvice || {},
         settings: imported.settings || defaultData.settings
       });
       return true;

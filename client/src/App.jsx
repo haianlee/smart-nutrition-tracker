@@ -26,6 +26,13 @@ export default function App() {
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [mealsForDate, setMealsForDate] = useState([]);
   const [weights, setWeights] = useState([]);
+  const [combos, setCombos] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('nt_combos') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const [settings, setSettings] = useState(() => {
     try {
       const cached = JSON.parse(localStorage.getItem('nt_settings') || '{}');
@@ -82,6 +89,7 @@ export default function App() {
       // 1. Immediately show cached data from phone storage
       const cachedMeals = JSON.parse(localStorage.getItem('nt_all_meals') || '[]');
       const cachedWeights = JSON.parse(localStorage.getItem('nt_all_weights') || '[]');
+      const cachedCombos = JSON.parse(localStorage.getItem('nt_combos') || '[]');
       const cachedSettings = JSON.parse(localStorage.getItem('nt_settings') || 'null');
 
       if (cachedSettings) {
@@ -90,22 +98,31 @@ export default function App() {
       if (cachedWeights.length > 0) {
         setWeights(cachedWeights);
       }
+      if (cachedCombos.length > 0) {
+        setCombos(cachedCombos);
+      }
       if (cachedMeals.length > 0) {
         setMealsForDate(cachedMeals.filter(m => m.date === activeDate));
       }
 
       // 2. Parallel fetch all server endpoints simultaneously (reduces startup wait by ~60%)
-      const [allMealsRes, weightRes, settingsRes] = await Promise.all([
+      const [allMealsRes, weightRes, settingsRes, combosRes] = await Promise.all([
         fetch('/api/meals'),
         fetch('/api/weights'),
-        fetch('/api/settings')
+        fetch('/api/settings'),
+        fetch('/api/combos')
       ]);
 
       const allServerMeals = allMealsRes.ok ? await allMealsRes.json() : [];
       const allServerWeights = weightRes.ok ? await weightRes.json() : [];
+      const allServerCombos = combosRes.ok ? await combosRes.json() : [];
 
       // If server has fewer items than local phone cache (e.g. Render redeploy wiped server disk), auto-restore!
-      if (cachedMeals.length > allServerMeals.length || cachedWeights.length > allServerWeights.length) {
+      if (
+        cachedMeals.length > allServerMeals.length ||
+        cachedWeights.length > allServerWeights.length ||
+        cachedCombos.length > allServerCombos.length
+      ) {
         console.log('🔄 偵測到雲端新部署重置，手機端自動向伺服器同步還原舊紀錄與設定...');
         await fetch('/api/sync', {
           method: 'POST',
@@ -113,11 +130,13 @@ export default function App() {
           body: JSON.stringify({
             meals: cachedMeals,
             weights: cachedWeights,
+            combos: cachedCombos,
             settings: cachedSettings
           })
         });
         setMealsForDate(cachedMeals.filter(m => m.date === selectedDateRef.current));
         setWeights(cachedWeights);
+        setCombos(cachedCombos);
       } else {
         // Server has equal or more data, update phone cache
         if (allServerMeals.length > 0) {
@@ -129,6 +148,10 @@ export default function App() {
         if (allServerWeights.length > 0) {
           localStorage.setItem('nt_all_weights', JSON.stringify(allServerWeights));
           setWeights(allServerWeights);
+        }
+        if (allServerCombos.length > 0) {
+          localStorage.setItem('nt_combos', JSON.stringify(allServerCombos));
+          setCombos(allServerCombos);
         }
       }
 
@@ -219,6 +242,34 @@ export default function App() {
     localStorage.setItem('nt_all_meals', JSON.stringify(updatedAll));
   };
 
+  const handleMealsBatchAdded = (newMeals = []) => {
+    if (!newMeals.length) return;
+    const forCurrent = newMeals.filter(m => m.date === selectedDate);
+    if (forCurrent.length > 0) {
+      setMealsForDate(prev => [...forCurrent, ...prev]);
+    }
+    const cachedMeals = JSON.parse(localStorage.getItem('nt_all_meals') || '[]');
+    const newIds = new Set(newMeals.map(m => m.id));
+    const updatedAll = [...newMeals, ...cachedMeals.filter(m => !newIds.has(m.id))];
+    localStorage.setItem('nt_all_meals', JSON.stringify(updatedAll));
+  };
+
+  const handleComboCreated = (newCombo) => {
+    setCombos(prev => {
+      const updated = [newCombo, ...prev.filter(c => c.id !== newCombo.id)];
+      localStorage.setItem('nt_combos', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const handleComboDeleted = (comboId) => {
+    setCombos(prev => {
+      const updated = prev.filter(c => c.id !== comboId);
+      localStorage.setItem('nt_combos', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
   const handleMealUpdated = (updatedMeal) => {
     if (updatedMeal.date === selectedDate) {
       setMealsForDate(prev => prev.map(m => m.id === updatedMeal.id ? updatedMeal : m));
@@ -288,9 +339,14 @@ export default function App() {
                 selectedDate={selectedDate}
                 setSelectedDate={setSelectedDate}
                 meals={mealsForDate}
+                settings={settings}
+                combos={combos}
                 onMealAdded={handleMealAdded}
+                onMealsBatchAdded={handleMealsBatchAdded}
                 onMealUpdated={handleMealUpdated}
                 onMealDeleted={handleMealDeleted}
+                onComboCreated={handleComboCreated}
+                onComboDeleted={handleComboDeleted}
                 onRefresh={fetchAllData}
               />
             )}
@@ -331,6 +387,7 @@ export default function App() {
             isOpen={settingsOpen}
             onClose={() => setSettingsOpen(false)}
             onSettingsUpdated={(newSettings) => setSettings(newSettings)}
+            onDataRestored={fetchAllData}
           />
         </Suspense>
       )}

@@ -17,7 +17,9 @@ import {
   Share2,
   Smartphone,
   Bot,
-  RefreshCw
+  RefreshCw,
+  CloudUpload,
+  CloudDownload
 } from 'lucide-react';
 import { getLocalDateStr, stepDateStr, formatFriendlyDate } from '../utils/dateUtils';
 
@@ -31,6 +33,7 @@ export default function ReportsView({ currentDate, onDataChanged }) {
   const [isSending, setIsSending] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [isDriveBusy, setIsDriveBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusType, setStatusType] = useState('info'); // 'info', 'success', 'error'
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -109,6 +112,45 @@ export default function ReportsView({ currentDate, onDataChanged }) {
     setStatusType(type);
     if (duration > 0) {
       setTimeout(() => setStatusMsg(''), duration);
+    }
+  };
+
+  const handleDriveBackupNow = async () => {
+    setIsDriveBusy(true);
+    try {
+      const res = await fetch('/api/drive/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Google Drive 備份失敗');
+      showFeedback(data.message, 'success', 6000);
+    } catch (err) {
+      showFeedback(`⚠️ ${err.message}`, 'error', 7000);
+    } finally {
+      setIsDriveBusy(false);
+    }
+  };
+
+  const handleDriveRestoreNow = async () => {
+    if (!window.confirm('確定從 Google Drive 還原全部歷史餐點、體重與常用套餐？')) return;
+    setIsDriveBusy(true);
+    try {
+      const res = await fetch('/api/drive/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Google Drive 還原失敗');
+      showFeedback(data.message, 'success', 6000);
+      if (onDataChanged) await onDataChanged();
+      await fetchDaily(reportDate);
+    } catch (err) {
+      showFeedback(`⚠️ ${err.message}`, 'error', 7000);
+    } finally {
+      setIsDriveBusy(false);
     }
   };
 
@@ -748,6 +790,24 @@ export default function ReportsView({ currentDate, onDataChanged }) {
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            onClick={handleDriveBackupNow}
+            disabled={isDriveBusy}
+            className="py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition shadow-sm active:scale-95 disabled:opacity-50"
+          >
+            <CloudUpload size={16} />
+            <span>{isDriveBusy ? '雲端處理中...' : '☁️ 立即備份至 Google Drive'}</span>
+          </button>
+
+          <button
+            onClick={handleDriveRestoreNow}
+            disabled={isDriveBusy}
+            className="py-3 px-4 rounded-2xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-50"
+          >
+            <CloudDownload size={16} className="text-teal-600" />
+            <span>📥 從 Google Drive 一鍵還原</span>
+          </button>
+
           <button
             onClick={handleDownloadBackup}
             className="py-3 px-4 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-95"
